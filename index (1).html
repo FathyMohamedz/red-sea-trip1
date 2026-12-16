@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رحلة الدراسة الميدانية: أسيوط والبحر الأحمر</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Tahoma,Arial,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;background:#f3f5f4;color:#17262b}
+header{padding:10px 14px;background:#fff;border-bottom:1px solid #d3dcdd}
+h1{font-size:1.15rem;margin:0 0 8px}
+#tabs{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;padding:5px 12px;border-radius:999px;border:2px solid #d3dcdd;background:#fff;cursor:pointer}
+button.on{color:#fff;border-color:transparent}
+#pl{background:#17262b;color:#fff;border-radius:8px;font-weight:bold}
+#pl:disabled{opacity:.4;cursor:not-allowed}
+#map{flex:1;min-height:0;direction:ltr}
+#info{padding:10px 14px;background:#fff;border-top:1px solid #d3dcdd;font-size:.92rem;max-height:22vh;overflow:auto}
+.pin{width:28px;height:28px;border-radius:50%;border:2.5px solid #fff;color:#fff;font-weight:bold;font-size:13px;display:grid;place-items:center;box-shadow:0 1px 4px #0006}
+.car{font-size:26px;line-height:30px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+<h1>رحلة الدراسة الميدانية: أسيوط ← البحر الأحمر</h1>
+<div id="tabs"></div>
+</header>
+<div id="map"></div>
+<div id="info"></div>
+<script>
+var S={
+a:['كلية الآداب، جامعة أسيوط',27.197861,31.183778],
+fan:['المراوح الفيضية',27.281028,31.373278],
+mz:['هضبة المعازة',26.952917,31.945694],
+h:['مطعم البيت المصري، الغردقة',27.228556,33.839083],
+f:['فندق صحارى، القصير',26.122306,34.273944],
+q:['قلعة القصير',26.105194,34.282889],
+w:['محمية وادي الجمال',24.668333,35.091722],
+k:['شاطئ القلعان',24.357694,35.305028],
+m:['مناجم الفوسفات',26.2065,34.169222],
+n:['مصنع النصر للتعدين',26.258083,34.200164],
+s:['ميناء سفاجا',26.746611,33.9475]};
+var D=[
+{t:'اليوم الأول: الذهاب والوصول',c:'#c2410c',o:['a','fan','mz','h'],r:['h','s','f'],s:['a','fan','mz','h','f'],x:'من الكلية عبر طريق أسيوط ـ البحر الأحمر مع التوقف عند المراوح الفيضية وهضبة المعازة، ثم الغردقة للعشاء، ثم الرجوع عبر سفاجا إلى فندق القصير.'},
+{t:'اليوم الثاني',c:'#7c3aed',o:['f','q'],r:['q','f'],s:['f','q'],x:'من الفندق إلى قلعة القصير والعودة.'},
+{t:'اليوم الثالث',c:'#0f766e',o:['f','w','k'],r:['k','f'],s:['f','w','k'],x:'من الفندق جنوباً إلى وادي الجمال ثم شاطئ القلعان، والعودة إلى الفندق.'},
+{t:'اليوم الرابع',c:'#a16207',o:['f','m','n'],r:['n','f'],s:['f','m','n'],x:'من الفندق إلى مناجم الفوسفات ثم مصنع النصر للتعدين، والعودة إلى الفندق.'},
+{t:'اليوم الخامس: العودة',c:'#be123c',o:['f','s'],r:['s','mz','fan','a'],s:['f','s','a'],x:'من الفندق إلى ميناء سفاجا، ثم العودة إلى كلية الآداب بأسيوط.'}];
+
+var map=L.map('map').setView([26.4,33.4],7);
+var street=L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',{maxZoom:18,subdomains:'abcd',attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);
+var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:18,attribution:'Tiles © Esri'});
+L.control.layers({'خريطة طرق':street,'صور أقمار صناعية':sat}).addTo(map);
+var lg=L.layerGroup().addTo(map),cache={},day=-1,raf=0,car=null,path=[],tok=0,failed=false;
+var info=document.getElementById('info'),pl=document.getElementById('pl');
+
+function ll(i){return[S[i][1],S[i][2]]}
+async function road(ids){
+  var key=ids.join();if(cache[key])return cache[key];
+  var pts=ids.map(ll);
+  try{
+    var u='https://router.project-osrm.org/route/v1/driving/'+pts.map(function(p){return p[1]+','+p[0]}).join(';')+'?overview=full&geometries=geojson';
+    var j=await (await fetch(u)).json();
+    pts=j.routes[0].geometry.coordinates.map(function(c){return[c[1],c[0]]});
+  }catch(e){failed=true}
+  return cache[key]=pts;
+}
+function mk(id,n,col){
+  L.marker(ll(id),{icon:L.divIcon({className:'',html:'<div class="pin" style="background:'+col+'">'+(n||'')+'</div>',iconSize:[28,28],iconAnchor:[14,14]})})
+   .bindPopup('<b>'+S[id][0]+'</b><br><span dir="ltr">'+S[id][1].toFixed(5)+', '+S[id][2].toFixed(5)+'</span>').addTo(lg);
+}
+function stop(){cancelAnimationFrame(raf);if(car){map.removeLayer(car);car=null}}
+async function show(i){
+  stop();day=i;path=[];lg.clearLayers();var my=++tok;
+  [].forEach.call(document.querySelectorAll('#tabs button:not(#pl)'),function(b,j){b.className=(j-1==i&&j>0)||(i<0&&j==0)?'on':'';b.style.background=b.className?(i<0?'#17262b':D[i].c):'#fff'});
+  pl.disabled=true;
+  if(i<0){
+    var b=[];for(var k in S){mk(k,'',"#17262b");b.push(ll(k))}
+    map.fitBounds(b,{padding:[30,30]});
+    info.textContent='اختر يوماً من الأزرار لترى مساره، ثم اضغط تشغيل اليوم لتشاهد العربية تمشي على الطريق.';return;
+  }
+  var d=D[i];info.innerHTML='<b>'+d.t+'</b><br>'+d.x+'<br><small>جاري تحميل الطرق...</small>';
+  map.fitBounds(d.s.concat(d.o,d.r).map(ll),{padding:[40,40]});
+  d.s.forEach(function(k,j){mk(k,j+1,d.c)});
+  var go=await road(d.o),back=await road(d.r);
+  if(my!=tok)return;
+  L.polyline(go,{color:d.c,weight:5,opacity:.9}).addTo(lg);
+  L.polyline(back,{color:d.c,weight:5,opacity:.9}).addTo(lg);
+  L.polyline(back,{color:'#fff',weight:2,dashArray:'8 10'}).addTo(lg);
+  path=go.concat(back);pl.disabled=false;
+  info.innerHTML='<b>'+d.t+'</b><br>'+d.x+'<br><small>الخط الملوّن: الطريق. الخط الأبيض المتقطع: مسار العودة.'+(failed?' تنبيه: تعذّر تحميل الطرق الفعلية، فالمسار مبسّط بخطوط مستقيمة بين المحطات.':'')+'</small>';
+}
+function play(){
+  if(day<0||!path.length)return;stop();
+  var cum=[0],i;for(i=1;i<path.length;i++)cum.push(cum[i-1]+map.distance(path[i-1],path[i]));
+  var T=cum[cum.length-1],dur=Math.min(30000,Math.max(8000,T/20)),t0=performance.now();
+  car=L.marker(path[0],{icon:L.divIcon({className:'',html:'<div class="car">🚗</div>',iconSize:[30,30],iconAnchor:[15,15]}),zIndexOffset:1000}).addTo(map);
+  function st(now){
+    var f=Math.min((now-t0)/dur,1),d=f*T;i=1;
+    while(i<cum.length-1&&cum[i]<d)i++;
+    var s=(d-cum[i-1])/((cum[i]-cum[i-1])||1),a=path[i-1],b=path[i];
+    car.setLatLng([a[0]+(b[0]-a[0])*s,a[1]+(b[1]-a[1])*s]);
+    if(f<1)raf=requestAnimationFrame(st);else setTimeout(stop,1500);
+  }
+  raf=requestAnimationFrame(st);
+}
+(function(){
+  var T=document.getElementById('tabs');
+  ['كل المحطات'].concat(D.map(function(d,i){return 'اليوم '+(i+1)})).forEach(function(t,i){
+    var b=document.createElement('button');b.textContent=t;b.onclick=function(){show(i-1)};T.appendChild(b);
+  });
+  pl=document.createElement('button');pl.id='pl';pl.textContent='▶ تشغيل اليوم';pl.disabled=true;pl.onclick=play;T.appendChild(pl);
+  show(-1);
+})();
+</script>
+</body>
+</html>
